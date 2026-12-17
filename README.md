@@ -6,7 +6,7 @@ Tests use temporary local repositories and do not access network devices or remo
 
 ## Run all tests
 
-Requires Python 3 and Git 2.28 or newer on `PATH`. In the repository root:
+Requires Python 3.7 or newer and Git 2.28 or newer on `PATH`. CI uses Python 3.12. In the repository root:
 
 ```sh
 git --version
