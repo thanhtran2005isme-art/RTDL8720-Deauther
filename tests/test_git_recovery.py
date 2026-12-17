@@ -94,6 +94,24 @@ class GitRecoveryTests(unittest.TestCase):
         self.assertTrue((self.root / 'main.txt').exists())
         self.assertEqual(self.git('status', '--porcelain'), '')
 
+    def test_revert_merge_keeps_first_parent_tree(self):
+        self.git('switch', '-c', 'feature')
+        feature = self.commit_file('feature.txt', 'feature', 'Feature work')
+        self.git('switch', 'main')
+        main = self.commit_file('main.txt', 'main', 'Main work')
+        self.git('merge', '--no-ff', '--no-edit', 'feature')
+        merge = self.git('rev-parse', 'HEAD')
+        parents = self.git('rev-list', '--parents', '-n', '1', merge).split()[1:]
+        self.assertEqual(parents, [main, feature])
+        self.assertTrue((self.root / 'feature.txt').is_file())
+
+        self.git('revert', '--no-edit', '-m', '1', merge)
+
+        self.assertEqual(self.git('rev-parse', 'HEAD^'), merge)
+        self.assertEqual(self.git('rev-parse', 'HEAD^{tree}'),
+                         self.git('rev-parse', main + '^{tree}'))
+        self.assertEqual(self.git('status', '--porcelain'), '')
+
 
 if __name__ == '__main__':
     unittest.main()
