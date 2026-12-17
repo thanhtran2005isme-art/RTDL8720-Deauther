@@ -69,6 +69,30 @@ class GitRecoveryTests(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'HEAD^{tree}'), self.git('rev-parse', self.base + '^{tree}'))
         self.assertEqual(self.git('status', '--porcelain'), '')
 
+    def test_modify_delete_conflict_resolves_with_deletion(self):
+        self.git('switch', '-c', 'feature')
+        feature = self.commit_file('base.txt', 'edited', 'Edit fixture')
+        self.git('switch', 'main')
+        self.git('rm', '--', 'base.txt')
+        self.git('commit', '-m', 'Delete fixture')
+        main = self.git('rev-parse', 'HEAD')
+
+        result = self.run_git('merge', '--no-edit', 'feature', check=False)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.git('rev-parse', 'MERGE_HEAD'), feature)
+        self.assertEqual(self.git('diff', '--name-only', '--diff-filter=U'), 'base.txt')
+        index = self.git('ls-files', '-u', '--', 'base.txt')
+        self.assertEqual([line.split()[2] for line in index.splitlines()], ['1', '3'])
+
+        self.git('rm', '--', 'base.txt')
+        self.git('commit', '-m', 'Resolve by keeping deletion')
+
+        self.assertEqual(self.git('rev-list', '--parents', '-n', '1', 'HEAD').split()[1:],
+                         [main, feature])
+        self.assertEqual(self.git('ls-files', '-u'), '')
+        self.assertFalse((self.root / 'base.txt').exists())
+        self.assertEqual(self.git('status', '--porcelain'), '')
+
     def test_cherry_pick_transfers_only_selected_change(self):
         self.git('switch', '-c', 'feature')
         selected = self.commit_file('selected.txt', 'selected', 'Selected change')
