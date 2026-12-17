@@ -18,7 +18,7 @@ class LocalRemoteTests(unittest.TestCase):
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith('GIT_')}
         self.env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
-                        GIT_ALLOW_PROTOCOL='file')
+                        GIT_ALLOW_PROTOCOL='file', LC_ALL='C')
         self.git(self.root, 'init', '--bare', '-b', 'main', str(self.remote))
         self.first = self.root / 'first clone'
         self.second = self.root / 'second clone'
@@ -55,8 +55,16 @@ class LocalRemoteTests(unittest.TestCase):
         second = self.commit(self.second, 'second.txt', 'second')
         self.git(self.first, 'push', 'origin', 'main')
 
-        rejected = self.run_git(self.second, 'push', 'origin', 'main', check=False)
+        rejected = self.run_git(
+            self.second, 'push', '--porcelain', 'origin', 'main', check=False,
+        )
         self.assertNotEqual(rejected.returncode, 0)
+        expected_statuses = {
+            '!\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)',
+            '!\trefs/heads/main:refs/heads/main\t[rejected] (non-fast-forward)',
+        }
+        self.assertTrue(expected_statuses.intersection(rejected.stdout.splitlines()),
+                        f'Unexpected push failure:\n{rejected.stdout}\n{rejected.stderr}')
         self.assertEqual(self.git(self.remote, 'rev-parse', 'refs/heads/main'), first)
         self.assertEqual(self.git(self.second, 'rev-parse', 'HEAD'), second)
 
