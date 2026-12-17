@@ -1,5 +1,6 @@
 """Offline smoke test for creating a branch, committing, and merging in Git."""
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,16 +14,21 @@ class GitMergeSmokeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
 
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith('GIT_')}
+            env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+
             def git(*args):
                 return subprocess.run(
-                    ['git', *args], cwd=root, check=True,
-                    capture_output=True, text=True,
+                    ['git', *args], cwd=root, env=env, check=True,
+                    capture_output=True, text=True, timeout=30,
                 ).stdout.strip()
 
             git('init', '-b', 'main')
             git('config', 'user.name', 'Git Workflow Test')
             git('config', 'user.email', 'test@example.invalid')
             git('config', 'commit.gpgsign', 'false')
+            git('config', 'core.autocrlf', 'false')
             git('config', 'core.hooksPath', str(root / '.git' / 'no-hooks'))
             (root / 'base.txt').write_text('base\n', encoding='utf-8')
             git('add', 'base.txt')
