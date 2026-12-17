@@ -13,7 +13,8 @@ class WorktreeTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name) / 'main'
+        self.root.mkdir()
         self.env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
         self.env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
         self.git('init', '-b', 'main')
@@ -32,6 +33,44 @@ class WorktreeTests(unittest.TestCase):
         return subprocess.run(['git', *args], cwd=self.root, env=self.env,
                               check=True, capture_output=True, text=True,
                               timeout=15).stdout.strip()
+
+    def test_linked_worktree_has_independent_index_and_shared_branch_refs(self):
+        linked = self.root.parent / 'linked tree'
+        self.git('worktree', 'add', '-b', 'feature/linked', str(linked))
+        (linked / 'tracked.txt').write_bytes(b'linked change\n')
+        self.git('-C', str(linked), 'add', '--', 'tracked.txt')
+
+        self.assertEqual(self.git('diff', '--cached', '--name-only'), '')
+        self.assertEqual(self.file.read_bytes(), b'base\n')
+        self.assertEqual(self.git('-C', str(linked), 'show', ':tracked.txt'), 'linked change')
+        self.git('-C', str(linked), 'commit', '-m', 'Commit in linked worktree')
+        feature = self.git('-C', str(linked), 'rev-parse', 'HEAD')
+        self.assertEqual(self.git('rev-parse', 'refs/heads/feature/linked'), feature)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), self.base)
+
+        self.git('worktree', 'remove', str(linked))
+        self.assertFalse(linked.exists())
+        self.assertEqual(self.git('rev-parse', 'refs/heads/feature/linked'), feature)
+        self.assertEqual(sum(line.startswith('worktree ') for line in
+                             self.git('worktree', 'list', '--porcelain').splitlines()), 1)
+
+    def test_linked_worktree_rejects_removal_with_untracked_file(self):
+        linked = self.root.parent / 'linked tree'
+        self.git('worktree', 'add', '--detach', str(linked))
+        local_file = linked / 'unsaved.txt'
+        local_file.write_bytes(b'untracked\n')
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git('worktree', 'remove', str(linked))
+        self.assertEqual(local_file.read_bytes(), b'untracked\n')
+        self.assertEqual(self.git('-C', str(linked), 'rev-parse', 'HEAD'), self.base)
+        self.assertEqual(sum(line.startswith('worktree ') for line in
+                             self.git('worktree', 'list', '--porcelain').splitlines()), 2)
+
+        local_file.unlink()
+        self.git('worktree', 'remove', str(linked))
+        self.assertFalse(linked.exists())
+        self.assertEqual(self.git('status', '--porcelain'), '')
 
     def test_restore_staged_keeps_worktree(self):
         self.file.write_bytes(b'edited\n')
